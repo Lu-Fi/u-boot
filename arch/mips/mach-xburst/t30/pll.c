@@ -68,3 +68,17 @@ void clk_ungate_uart(unsigned int idx)
 	clkgr0 &= ~(CPM_CLKGR0_UART0 << idx);
 	cpm_writel(clkgr0, CPM_CLKGR0);
 }
+
+/* VPLL for the Linux clock tree (sensor clock), see XBURST_ZRT_T30_VPLL */
+void t30_vpll_init(u32 mnod)
+{
+	if (mnod && !(cpm_readl(CPM_CPVPCR) & PLL_PLLON))
+		pll_set(CPM_CPVPCR, mnod);
+}
+
+/* EPLL (CPEPCR, 0x58): parent of the sensor clock cgu_cim in Linux 3.10 */
+void t30_epll_init(u32 mnod)
+{
+	if (mnod && !(cpm_readl(0x58) & PLL_PLLON))
+		pll_set(0x58, mnod);
+}

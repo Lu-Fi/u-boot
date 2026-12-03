@@ -312,6 +312,27 @@ config XBURST_T30_CONSOLE_UART0
 	  to a companion MCU (ABUS PPIC90520: XR871), that MCU can log what
 	  it receives.
 
+config XBURST_ZRT_T30_VPLL
+	hex "T30: VPLL setting the falcon SPL programs before Linux"
+	depends on SPL_XBURST_ZRT && SOC_T30
+	default 0x03100860
+	help
+	  CPVPCR value without PLLEN. The SPL brings up APLL and MPLL only;
+	  U-Boot proper of the vendor/Thingino trees also starts the VPLL,
+	  which the Linux 3.10 clock tree uses for the sensor clock (without
+	  it IMP_ISP_AddSensor fails). 0x03100860 is what the Thingino T30N
+	  U-Boot writes. 0 leaves the VPLL alone.
+
+config XBURST_ZRT_T30_EPLL
+	hex "T30: EPLL setting the falcon SPL programs before Linux"
+	depends on SPL_XBURST_ZRT && SOC_T30
+	default 0x03100860
+	help
+	  CPEPCR (0x58) value without PLLEN. Linux 3.10 parents cgu_cim, the
+	  image sensor clock, on the EPLL; left off, the sensor answers on
+	  I2C with a wrong chip ID. 0x03100860 is what the Thingino T30N
+	  U-Boot writes (reads back as 0x0c50c82d). 0 leaves it alone.
+
 config XBURST_ZRT_GPIO_DEFAULT
 	string "GPIO levels the falcon SPL sets before Linux"
 	depends on SPL_XBURST_ZRT && SOC_T30

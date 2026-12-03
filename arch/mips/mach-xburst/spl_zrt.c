@@ -58,8 +58,19 @@ int spl_start_uboot(void)
 	return zrt_want_uboot;
 }
 
+#if IS_ENABLED(CONFIG_SOC_T30)
+void t30_vpll_init(u32 mnod);
+void t30_epll_init(u32 mnod);
+#endif
+
 void spl_board_prepare_for_linux(void)
 {
+#if IS_ENABLED(CONFIG_SOC_T30)
+	t30_vpll_init(CONFIG_XBURST_ZRT_T30_VPLL);
+	t30_epll_init(CONFIG_XBURST_ZRT_T30_EPLL);
+	ZDBG("vpll %08x epll %08x", readl((void __iomem *)0xb00000e0),
+	     readl((void __iomem *)0xb0000058));
+#endif
 	ZDBG("jumping to Linux");
 	zrt_fast_start_handover();
 }
