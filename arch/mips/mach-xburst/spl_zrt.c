@@ -11,6 +11,7 @@
 #include <spl.h>
 #include <asm/io.h>
 #include <linux/lzo.h>
+#include <lzma/LzmaTools.h>
 #include <mach/lzma.h>
 #include <mach/zrt.h>
 
@@ -96,6 +97,13 @@ static int zrt_unpack_kernel(struct legacy_img_hdr *hdr,
 		ret = xburst_lzma_decompress(hdr + 1, len, dst, &out);
 	} else if (image_get_comp(hdr) == IH_COMP_LZO) {
 		ret = lzop_decompress((void *)(hdr + 1), len, dst, &out);
+	} else if (CONFIG_IS_ENABLED(LZMA) &&
+		   image_get_comp(hdr) == IH_COMP_LZMA) {
+		SizeT lz_out = out;
+
+		ret = lzmaBuffToBuffDecompress(dst, &lz_out, (void *)(hdr + 1),
+					       len);
+		out = lz_out;
 	} else if (image_get_comp(hdr) == IH_COMP_NONE) {
 		memmove(dst, hdr + 1, len);
 		out = len;
@@ -125,12 +133,23 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	char *args;
 	int ret;
 
-	if (!kernel->size || !rootfs->size)
+	if (!kernel->size)
 		return -ENOENT;
 
-	ret = zrt_load_rootfs(rootfs, &packed, &unpacked);
-	if (ret)
-		return ret;
+	/*
+	 * "rootfs=0@0": the root file system stays on flash (root= in the
+	 * command line) and there is no ramdisk to load.
+	 */
+	if (rootfs->size) {
+		ret = zrt_load_rootfs(rootfs, &packed, &unpacked);
+		if (ret)
+			return ret;
+	} else if (slot) {
+		return -ENOENT;
+	} else {
+		packed = 0;
+		unpacked = 0;
+	}
 	ret = zrt_load_kernel(kernel, &hdr);
 	if (ret)
 		return ret;
