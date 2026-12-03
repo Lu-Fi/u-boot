@@ -12,6 +12,7 @@
 #include <asm/io.h>
 #include <linux/lzo.h>
 #include <lzma/LzmaTools.h>
+#include <gzip.h>
 #include <mach/lzma.h>
 #include <mach/zrt.h>
 
@@ -104,6 +105,12 @@ static int zrt_unpack_kernel(struct legacy_img_hdr *hdr,
 		ret = lzmaBuffToBuffDecompress(dst, &lz_out, (void *)(hdr + 1),
 					       len);
 		out = lz_out;
+	} else if (CONFIG_IS_ENABLED(GZIP) &&
+		   image_get_comp(hdr) == IH_COMP_GZIP) {
+		unsigned long gz_len = len;
+
+		ret = gunzip(dst, out, (void *)(hdr + 1), &gz_len);
+		out = gz_len;
 	} else if (image_get_comp(hdr) == IH_COMP_NONE) {
 		memmove(dst, hdr + 1, len);
 		out = len;
