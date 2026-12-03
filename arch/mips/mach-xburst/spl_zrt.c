@@ -15,6 +15,9 @@
 #include <gzip.h>
 #include <mach/lzma.h>
 #include <mach/zrt.h>
+#if IS_ENABLED(CONFIG_SOC_T30)
+#include <mach/t30.h>
+#endif
 
 /*
  * The CPM scratch register outlives a reset. The running system stores a
@@ -172,6 +175,49 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	return zrt_split_args(args);
 }
 
+#if IS_ENABLED(CONFIG_SOC_T30)
+/* Thingino gpio_default syntax: "72O 73O 89o 10i" */
+static void zrt_gpio_default(void)
+{
+	const char *p = CONFIG_XBURST_ZRT_GPIO_DEFAULT;
+	/* T30 GPIO banks are 0x1000 apart (the GPIO_PX* macros of t30.h
+	 * assume the 0x100 of the T10/T20 and must not be used here) */
+	void __iomem *g;
+
+	while (*p) {
+		unsigned int n = 0, port, bit;
+		char mode;
+
+		while (*p == ' ')
+			p++;
+		if (*p < '0' || *p > '9')
+			break;
+		while (*p >= '0' && *p <= '9')
+			n = n * 10 + (*p++ - '0');
+		mode = *p ? *p++ : 'i';
+		while (*p && *p != ' ')
+			p++;
+		port = n / 32;
+		bit = BIT(n % 32);
+		if (port > 3)
+			continue;
+		g = (void __iomem *)(GPIO_BASE + port * 0x1000);
+		writel(bit, g + 0x18);			/* PXINTC */
+		writel(bit, g + 0x24);			/* PXMSKS */
+		if (mode == 'o' || mode == 'O') {
+			writel(bit, g + (mode == 'O' ? 0x44 : 0x48)); /* PAT0S/C */
+			writel(bit, g + 0x38);		/* PXPAT1C: output */
+		} else {
+			writel(bit, g + 0x34);		/* PXPAT1S: input */
+		}
+	}
+}
+#else
+static inline void zrt_gpio_default(void)
+{
+}
+#endif
+
 static int spl_zrt_load_image(struct spl_image_info *spl_image,
 			      struct spl_boot_device *bootdev)
 {
@@ -181,6 +227,7 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 	if (spl_start_uboot())
 		return -ECANCELED;
 
+	zrt_gpio_default();
 	ret = zrt_read_tag(&tag);
 	if (!ret) {
 		zrt_fast_start(&tag);

@@ -17,3 +17,17 @@
 		};
 	};
 };
+
+#if defined(CONFIG_XBURST_T30_CONSOLE_UART0)
+/ {
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+};
+
+&uart0 { status = "okay"; bootph-pre-ram; bootph-some-ram; };
+#endif

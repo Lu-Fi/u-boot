@@ -49,7 +49,11 @@
 #define UART_STEP	0x1000
 
 /* Console UART index (UART1, PB23 TX / PB24 RX - same as T31/T23) */
+#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0)
+#define T30_CONSOLE_UART	0
+#else
 #define T30_CONSOLE_UART	1
+#endif
 
 /* CPM (Clock, Reset, Power Controller) register offsets */
 #define CPM_CPCCR	0x00

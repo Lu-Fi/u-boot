@@ -39,14 +39,22 @@
 #define T30_UART1_CLK	24000000	/* EXTAL feeds the baud generator */
 #define T30_UART1_BAUD	115200
 
+#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0)
+#define CON_BASE	UART0_BASE
+#define CON_PINS	(BIT(19) | BIT(22))	/* PB19 RXD + PB22 TXD, func 0 */
+#else
+#define CON_BASE	UART1_BASE
+#define CON_PINS	(0x3u << 23)		/* PB23 + PB24, func 0 */
+#endif
+
 static void u_wb(u8 v, unsigned int off)
 {
-	writeb(v, (void __iomem *)(UART1_BASE + off));
+	writeb(v, (void __iomem *)(CON_BASE + off));
 }
 
 static u8 u_rb(unsigned int off)
 {
-	return readb((void __iomem *)(UART1_BASE + off));
+	return readb((void __iomem *)(CON_BASE + off));
 }
 
 /*
@@ -60,7 +68,7 @@ static u8 u_rb(unsigned int off)
 #define G_PXMSKC	0x28
 #define G_PXPAT1C	0x38
 #define G_PXPAT0C	0x48
-#define UART1_PINS	(0x3u << 23)	/* PB23 + PB24 */
+#define UART1_PINS	CON_PINS
 
 static void t30_uart1_pinmux(void)
 {

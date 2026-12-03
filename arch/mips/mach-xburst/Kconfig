@@ -302,6 +302,26 @@ config XBURST_ZRT
 	  legacy uImage kernel and a compressed initramfs that is unpacked by
 	  the loader and handed over as rd_start/rd_size.
 
+config XBURST_T30_CONSOLE_UART0
+	bool "T30: console on UART0 (PB19/PB22) instead of UART1"
+	depends on SOC_T30
+	help
+	  Debug aid for boards whose UART1 console is not reachable: TPL,
+	  SPL and U-Boot print on UART0. On cameras where UART0 is the link
+	  to a companion MCU (ABUS PPIC90520: XR871), that MCU can log what
+	  it receives.
+
+config XBURST_ZRT_GPIO_DEFAULT
+	string "GPIO levels the falcon SPL sets before Linux"
+	depends on SPL_XBURST_ZRT && SOC_T30
+	default ""
+	help
+	  Space-separated list in the Thingino gpio_default syntax: the GPIO
+	  number followed by o (output low), O (output high) or i (input),
+	  e.g. "72O 73O 89O". U-Boot proper applies gpio_default from its
+	  environment; a falcon boot never reaches it, so the SPL sets these
+	  pins instead (IR-cut H-bridge, IR LED).
+
 config XBURST_ZRT_TAG_OFFSET
 	hex "Flash offset of the Zeratul tag"
 	depends on XBURST_ZRT
