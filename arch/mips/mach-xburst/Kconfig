@@ -306,8 +306,9 @@ config XBURST_T30_CONSOLE_UART0
 	bool "T30: console on UART0 (PB19/PB22) instead of UART1"
 	depends on SOC_T30
 	help
-	  Debug aid for boards whose UART1 console is not reachable: TPL,
-	  SPL and U-Boot print on UART0. On cameras where UART0 is the link
+	  Debug aid for boards whose UART1 console is not reachable: the TPL
+	  and the Zeratul SPL loader print on UART0 (the SPL/U-Boot DM console
+	  stays on UART1). On cameras where UART0 is the link
 	  to a companion MCU (ABUS PPIC90520: XR871), that MCU can log what
 	  it receives.
 

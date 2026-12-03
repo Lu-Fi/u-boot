@@ -15,6 +15,17 @@
 #include <gzip.h>
 #include <mach/lzma.h>
 #include <mach/zrt.h>
+#include <time.h>
+
+#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0)
+void t30_spl_puts(const char *s);
+/* straight to the UART0 the TPL set up, past the DM console */
+#define ZDBG(fmt, ...)	do { char _b[128]; \
+	snprintf(_b, sizeof(_b), "zrt %lu ms: " fmt "\n", get_timer(0), ##__VA_ARGS__); \
+	t30_spl_puts(_b); } while (0)
+#else
+#define ZDBG(fmt, ...)	do { } while (0)
+#endif
 #if IS_ENABLED(CONFIG_SOC_T30)
 #include <mach/t30.h>
 #endif
@@ -49,6 +60,7 @@ int spl_start_uboot(void)
 
 void spl_board_prepare_for_linux(void)
 {
+	ZDBG("jumping to Linux");
 	zrt_fast_start_handover();
 }
 
@@ -160,10 +172,16 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 		packed = 0;
 		unpacked = 0;
 	}
+	ZDBG("loading kernel %u bytes from 0x%x", kernel->size, kernel->offset);
 	ret = zrt_load_kernel(kernel, &hdr);
+	ZDBG("kernel read: %d, comp %d, data %u bytes", ret,
+	     ret ? -1 : image_get_comp(hdr), ret ? 0 : image_get_data_size(hdr));
 	if (ret)
 		return ret;
+	ZDBG("data crc %s", image_check_dcrc(hdr) ? "ok" : "BAD");
 	ret = zrt_unpack_kernel(hdr, spl_image);
+	ZDBG("unpacked: %d, %u bytes, entry 0x%lx", ret, (uint)spl_image->size,
+	     spl_image->entry_point);
 	if (ret)
 		return ret;
 
@@ -228,7 +246,9 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 		return -ECANCELED;
 
 	zrt_gpio_default();
+	ZDBG("gpio done, reading tag");
 	ret = zrt_read_tag(&tag);
+	ZDBG("tag: %d", ret);
 	if (!ret) {
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
