@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * ABUS PPIC90520: Winbond W25Q128JV, Fast Read up to 133 MHz. Read the boot
+ * images faster than the generic 50 MHz (the SFC input clock is twice the
+ * line clock: 180 MHz = APLL 900 / 5, so the line runs at 90 MHz).
+ */
+
+&sfc {
+	spi-max-frequency = <90000000>;
+
+	flash@0 {
+		spi-max-frequency = <90000000>;
+	};
+};

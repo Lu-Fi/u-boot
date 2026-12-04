@@ -158,8 +158,8 @@ CONFIG_CMD_GPIO=y
 # CONFIG_SPI_FLASH_XTX is not set
 # CONFIG_SPI_FLASH_ZBIT is not set
 CONFIG_USE_BOOTARGS=y
-CONFIG_BOOTARGS="mem=36M@0x0 rmem=28M@0x2400000 console=ttyS1,115200n8 panic=2 root=/dev/mtdblock4 rootfstype=squashfs init=/init mtdparts=jz_sfc:320k(boot),64k(env),64k(backup),3840k(kernel),3328k(rootfs),8768k(data),16384k@0(all)"
+CONFIG_BOOTARGS="mem=36M@0x0 rmem=28M@0x2400000 console=ttyS1,115200n8 panic=2 root=/dev/mtdblock4 rootfstype=squashfs init=/init mtdparts=jz_sfc:320k(boot),64k(env),64k(backup),2048k(kernel),4096k(rootfs),2048k(fast),7744k(data),16384k@0(all)"
 CONFIG_USE_BOOTCOMMAND=y
-CONFIG_BOOTCOMMAND="sf probe; sf read 0x80600000 0x70000 0x3c0000; bootm 0x80600000"
+CONFIG_BOOTCOMMAND="sf probe; sf read 0x80600000 0x70000 0x200000; bootm 0x80600000"
 CONFIG_SPL_GZIP=y
 CONFIG_SPL_CRC32=y

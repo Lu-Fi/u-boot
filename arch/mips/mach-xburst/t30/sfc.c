@@ -43,7 +43,7 @@
  * Every T30 SKU runs MPLL 1000 MHz.
  */
 #define T30_MPLL_RATE	1000000000U
-#define T30_SSI_RATE	70000000U
+#define T30_SSI_RATE	((unsigned int)CONFIG_XBURST_T30_SSI_RATE)
 
 static u32 cpm_readl(unsigned int off)
 {
@@ -70,10 +70,9 @@ static void jz_sfc_writel(unsigned int value, unsigned int offset)
  * and not DDR, so cdr = (pll_rate/rate - 1) & 0xff, with pll_rate
  * rounded to a multiple of rate exactly as the vendor does.
  */
-static void ssi_clk_set_rate(void)
+static void ssi_clk_set_rate(unsigned int rate)
 {
 	unsigned int pll_rate = T30_MPLL_RATE;
-	unsigned int rate = T30_SSI_RATE;
 	unsigned int cdr;
 	u32 regval;
 
@@ -100,12 +99,28 @@ static void ssi_clk_set_rate(void)
  * driver expects the clock derived and the GLB threshold / DEV_CONF
  * line-enable delays already programmed.
  */
+/*
+ * Back to the vendor clock (70 MHz, no sample delay) after a read error at
+ * a faster XBURST_T30_SSI_RATE. The SFC is idle between the reads.
+ */
+void t30_spl_sfc_slow(void)
+{
+	ssi_clk_set_rate(70000000U);
+	jz_sfc_writel(jz_sfc_readl(SFC_DEV_CONF) & ~(3 << 16), SFC_DEV_CONF);
+}
+
 void t30_spl_sfc_clk_init(void)
 {
-	ssi_clk_set_rate();
+	ssi_clk_set_rate(T30_SSI_RATE);
 
 	jz_sfc_writel(THRESHOLD << THRESHOLD_OFFSET, SFC_GLB);
-	jz_sfc_writel(CEDL | HOLDDL | WPDL, SFC_DEV_CONF);
+	/*
+	 * Above ~100 MHz input the SFC samples too early: the vendor kernel
+	 * then sets a half-cycle sample delay (DEV_CONF[17:16] = 1). Measured
+	 * on the T30 (ABUS): divider 5 without it reads corrupt data.
+	 */
+	jz_sfc_writel(CEDL | HOLDDL | WPDL |
+		     (T30_SSI_RATE >= 100000000U ? 1 << 16 : 0), SFC_DEV_CONF);
 
 	/* low power consumption */
 	jz_sfc_writel(0, SFC_CGE);

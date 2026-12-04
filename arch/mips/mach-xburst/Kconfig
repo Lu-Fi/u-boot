@@ -302,6 +302,17 @@ config XBURST_ZRT
 	  legacy uImage kernel and a compressed initramfs that is unpacked by
 	  the loader and handed over as rd_start/rd_size.
 
+config XBURST_T30_SSI_RATE
+	int "T30: SPL SSI/SFC input clock (Hz)"
+	depends on SOC_T30
+	default 70000000
+	help
+	  SSI clock the SPL sets up for the SFC (the flash line runs at half
+	  of it). The SPL has no clock driver, so "spi-max-frequency" in the
+	  device tree does not change it. The vendor value is 70 MHz (35 MHz
+	  on the line); the divider is taken from MPLL (1000 MHz), so useful
+	  steps are 111/125/142/166/200 MHz.
+
 config XBURST_T30_CONSOLE_UART0
 	bool "T30: console on UART0 (PB19/PB22) instead of UART1"
 	depends on SOC_T30
@@ -332,6 +343,15 @@ config XBURST_ZRT_T30_EPLL
 	  image sensor clock, on the EPLL; left off, the sensor answers on
 	  I2C with a wrong chip ID. 0x03100860 is what the Thingino T30N
 	  U-Boot writes (reads back as 0x0c50c82d). 0 leaves it alone.
+
+config XBURST_ZRT_UNPACK_WRITEBACK
+	bool "Unpack the kernel with the write-back cache"
+	depends on SPL_XBURST_ZRT && SOC_T30
+	help
+	  The T30 SPL runs write-through (Config0.K0 = 1), which makes the LZMA
+	  unpack of a 3.8 MB kernel take ~4 s. With this the loader switches to
+	  write-back for the unpack only, then writes back and invalidates the
+	  whole L1 and L2 before returning to write-through.
 
 config XBURST_ZRT_GPIO_DEFAULT
 	string "GPIO levels the falcon SPL sets before Linux"

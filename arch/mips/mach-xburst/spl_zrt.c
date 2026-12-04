@@ -16,6 +16,10 @@
 #include <mach/lzma.h>
 #include <mach/zrt.h>
 #include <time.h>
+#include <u-boot/crc.h>
+#include <asm/cacheops.h>
+#include <asm/mipsregs.h>
+#include <asm/cache.h>
 
 #if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0)
 void t30_spl_puts(const char *s);
@@ -108,6 +112,83 @@ static int zrt_split_args(char *args)
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK)
+/* index write-back + invalidate of a whole cache level */
+static void zrt_cache_blast(int op, unsigned long size, unsigned long line)
+{
+	unsigned long a;
+
+	for (a = CKSEG0; a < CKSEG0 + size; a += line)
+		mips_cache(op, (void *)a);
+}
+
+static u32 zrt_writeback_begin(void)
+{
+	u32 c0 = read_c0_config();
+
+	write_c0_config((c0 & ~CONF_CM_CMASK) | CONF_CM_CACHABLE_NONCOHERENT);
+	__asm__ __volatile__("ehb");
+	return c0;
+}
+
+static void zrt_writeback_end(u32 c0)
+{
+	u32 c1 = read_c0_config1(), c2 = read_c0_config2();
+	unsigned long line, size;
+
+	line = 2UL << ((c1 >> MIPS_CONF1_DL_SHF) & 7);
+	size = (64UL << ((c1 >> MIPS_CONF1_DS_SHF) & 7)) * line *
+	       (((c1 >> MIPS_CONF1_DA_SHF) & 7) + 1);
+	zrt_cache_blast(INDEX_WRITEBACK_INV_D, size, line);
+	__asm__ __volatile__("sync" : : : "memory");
+	if ((c2 >> 4) & 0xf) {		/* L2 present: SL != 0 */
+		line = 2UL << ((c2 >> 4) & 0xf);
+		size = (64UL << ((c2 >> 8) & 0xf)) * line * (((c2 >> 0) & 0xf) + 1);
+		zrt_cache_blast(INDEX_WRITEBACK_INV_SD, size, line);
+		__asm__ __volatile__("sync" : : : "memory");
+	}
+	line = 2UL << ((c1 >> MIPS_CONF1_IL_SHF) & 7);
+	size = (64UL << ((c1 >> MIPS_CONF1_IS_SHF) & 7)) * line *
+	       (((c1 >> MIPS_CONF1_IA_SHF) & 7) + 1);
+	zrt_cache_blast(INDEX_INVALIDATE_I, size, line);
+	write_c0_config(c0);
+	__asm__ __volatile__("ehb");
+}
+#endif
+
+/* unpack (or copy) a uImage payload to dst; *out: room in, size out */
+static int zrt_unpack_kernel_data(struct legacy_img_hdr *hdr, void *dst,
+				  size_t len, size_t *out)
+{
+	int ret;
+
+	if (zrt_kernel_is_jzlzma(hdr)) {
+		ret = xburst_lzma_decompress(hdr + 1, len, dst, out);
+	} else if (image_get_comp(hdr) == IH_COMP_LZO) {
+		ret = lzop_decompress((void *)(hdr + 1), len, dst, out);
+	} else if (CONFIG_IS_ENABLED(LZMA) &&
+		   image_get_comp(hdr) == IH_COMP_LZMA) {
+		SizeT lz_out = *out;
+
+		ret = lzmaBuffToBuffDecompress(dst, &lz_out, (void *)(hdr + 1),
+					       len);
+		*out = lz_out;
+	} else if (CONFIG_IS_ENABLED(GZIP) &&
+		   image_get_comp(hdr) == IH_COMP_GZIP) {
+		unsigned long gz_len = len;
+
+		ret = gunzip(dst, *out, (void *)(hdr + 1), &gz_len);
+		*out = gz_len;
+	} else if (image_get_comp(hdr) == IH_COMP_NONE) {
+		memmove(dst, hdr + 1, len);
+		*out = len;
+		ret = 0;
+	} else {
+		ret = -ENOSYS;
+	}
+	return ret;
+}
+
 static int zrt_unpack_kernel(struct legacy_img_hdr *hdr,
 			     struct spl_image_info *spl_image)
 {
@@ -119,31 +200,16 @@ static int zrt_unpack_kernel(struct legacy_img_hdr *hdr,
 
 	if (!image_check_os(hdr, IH_OS_LINUX))
 		return -EINVAL;
+#if IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK)
+	{
+		u32 c0 = zrt_writeback_begin();
 
-	if (zrt_kernel_is_jzlzma(hdr)) {
-		ret = xburst_lzma_decompress(hdr + 1, len, dst, &out);
-	} else if (image_get_comp(hdr) == IH_COMP_LZO) {
-		ret = lzop_decompress((void *)(hdr + 1), len, dst, &out);
-	} else if (CONFIG_IS_ENABLED(LZMA) &&
-		   image_get_comp(hdr) == IH_COMP_LZMA) {
-		SizeT lz_out = out;
-
-		ret = lzmaBuffToBuffDecompress(dst, &lz_out, (void *)(hdr + 1),
-					       len);
-		out = lz_out;
-	} else if (CONFIG_IS_ENABLED(GZIP) &&
-		   image_get_comp(hdr) == IH_COMP_GZIP) {
-		unsigned long gz_len = len;
-
-		ret = gunzip(dst, out, (void *)(hdr + 1), &gz_len);
-		out = gz_len;
-	} else if (image_get_comp(hdr) == IH_COMP_NONE) {
-		memmove(dst, hdr + 1, len);
-		out = len;
-		ret = 0;
-	} else {
-		ret = -ENOSYS;
+		ret = zrt_unpack_kernel_data(hdr, dst, len, &out);
+		zrt_writeback_end(c0);
 	}
+#else
+	ret = zrt_unpack_kernel_data(hdr, dst, len, &out);
+#endif
 	if (ret)
 		return -EIO;
 
@@ -174,7 +240,15 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	 * command line) and there is no ramdisk to load.
 	 */
 	if (rootfs->size) {
+#if IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK)
+		u32 c0 = zrt_writeback_begin();
+
 		ret = zrt_load_rootfs(rootfs, &packed, &unpacked);
+		zrt_writeback_end(c0);
+#else
+		ret = zrt_load_rootfs(rootfs, &packed, &unpacked);
+#endif
+		ZDBG("ramdisk: %d, %u -> %u bytes", ret, (uint)packed, (uint)unpacked);
 		if (ret)
 			return ret;
 	} else if (slot) {
@@ -189,10 +263,20 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	     ret ? -1 : image_get_comp(hdr), ret ? 0 : image_get_data_size(hdr));
 	if (ret)
 		return ret;
-	ZDBG("data crc %s", image_check_dcrc(hdr) ? "ok" : "BAD");
+	/* always checked: the fast flash clock falls back on a bad read */
+	if (!image_check_dcrc(hdr)) {
+		ZDBG("data crc BAD");
+		return -EBADMSG;
+	}
+	ZDBG("data crc ok");
 	ret = zrt_unpack_kernel(hdr, spl_image);
 	ZDBG("unpacked: %d, %u bytes, entry 0x%lx", ret, (uint)spl_image->size,
 	     spl_image->entry_point);
+#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0) && CONFIG_IS_ENABLED(CRC32)
+	if (!ret)
+		ZDBG("kernel crc %08x", crc32(0, map_sysmem(spl_image->load_addr, 0),
+					     spl_image->size));
+#endif
 	if (ret)
 		return ret;
 
@@ -247,6 +331,26 @@ static inline void zrt_gpio_default(void)
 }
 #endif
 
+/*
+ * Drop to the vendor flash clock after a read error at a faster one
+ * (XBURST_T30_SSI_RATE): timing margins shrink when the camera is hot.
+ * Return: true when the clock was lowered (only once).
+ */
+static bool zrt_sfc_slow(void)
+{
+#if IS_ENABLED(CONFIG_SOC_T30)
+	static bool done;
+
+	if (done || CONFIG_XBURST_T30_SSI_RATE <= 70000000)
+		return false;
+	done = true;
+	t30_spl_sfc_slow();
+	return true;
+#else
+	return false;
+#endif
+}
+
 static int spl_zrt_load_image(struct spl_image_info *spl_image,
 			      struct spl_boot_device *bootdev)
 {
@@ -260,9 +364,18 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 	ZDBG("gpio done, reading tag");
 	ret = zrt_read_tag(&tag);
 	ZDBG("tag: %d", ret);
+	if (ret && zrt_sfc_slow()) {
+		ret = zrt_read_tag(&tag);
+		ZDBG("tag (slow clock): %d", ret);
+	}
 	if (!ret) {
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
+		/* a read error at the fast flash clock: once more at the slow one */
+		if (ret && zrt_sfc_slow()) {
+			ZDBG("slot 0: %d, retry at the slow flash clock", ret);
+			ret = zrt_boot_slot(spl_image, &tag, 0);
+		}
 		if (ret)
 			ret = zrt_boot_slot(spl_image, &tag, 1);
 	}
