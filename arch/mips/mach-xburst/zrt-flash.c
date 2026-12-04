@@ -12,6 +12,9 @@
 #include <mtd.h>
 #include <nand.h>
 #include <spi_flash.h>
+#include <dm/device-internal.h>
+#include <dm/uclass-internal.h>
+#include <linux/mtd/spi-nor.h>
 #include <linux/kernel.h>
 #include <linux/mtd/mtd.h>
 #include <mach/zrt.h>
@@ -42,6 +45,70 @@ static int zrt_mtd_read(struct mtd_info *mtd, u32 offs, size_t len, void *buf)
 	return 0;
 }
 
+/**
+ * zrt_flash_single_lane() - back to Fast Read on one data line
+ *
+ * Switches the probed spi_nor directly: the SPL cannot remove and re-probe
+ * a device (no SPL_DM_DEVICE_REMOVE).
+ * Return: true when the read mode was changed
+ */
+bool zrt_flash_single_lane(void)
+{
+	struct udevice *dev;
+	struct spi_nor *nor;
+
+	if (uclass_first_device_err(UCLASS_SPI_FLASH, &dev))
+		return false;
+	nor = dev_get_uclass_priv(dev);
+	if (nor->read_proto == SNOR_PROTO_1_1_1)
+		return false;
+	nor->read_opcode = SPINOR_OP_READ_FAST;
+	nor->read_proto = SNOR_PROTO_1_1_1;
+	nor->read_dummy = 8;
+	return true;
+}
+
+/* data lines of the flash reads now (1, 2 or 4), 0 before the probe */
+int zrt_flash_lanes(void)
+{
+	struct udevice *dev;
+
+	if (uclass_find_first_device(UCLASS_SPI_FLASH, &dev) || !dev ||
+	    !device_active(dev))
+		return 0;
+	return spi_nor_get_protocol_data_nbits(
+		((struct spi_nor *)dev_get_uclass_priv(dev))->read_proto);
+}
+
+/*
+ * Once, before the first read: the same bytes read on all data lines and
+ * on one must match, otherwise the extra lines are not usable (not wired,
+ * wrong controller setup) and the loader stays on one line.
+ */
+static void zrt_flash_lane_check(struct udevice *dev, u32 offs)
+{
+	struct spi_nor *nor = dev_get_uclass_priv(dev);
+	u8 opcode = nor->read_opcode, dummy = nor->read_dummy;
+	enum spi_nor_protocol proto = nor->read_proto;
+	u8 a[64], b[64];
+	static bool done;
+
+	if (done || proto == SNOR_PROTO_1_1_1)
+		return;
+	done = true;
+	if (spi_flash_read_dm(dev, offs, sizeof(a), a))
+		goto single;
+	zrt_flash_single_lane();
+	if (spi_flash_read_dm(dev, offs, sizeof(b), b) || memcmp(a, b, sizeof(a)))
+		goto single;
+	nor->read_opcode = opcode;
+	nor->read_proto = proto;
+	nor->read_dummy = dummy;
+	return;
+single:
+	zrt_flash_single_lane();
+}
+
 int zrt_flash_read(u32 offs, size_t len, void *buf)
 {
 	struct mtd_info *mtd;
@@ -68,5 +135,6 @@ int zrt_flash_read(u32 offs, size_t len, void *buf)
 	if (ret)
 		return ret;
 
+	zrt_flash_lane_check(dev, offs);
 	return spi_flash_read_dm(dev, offs, len, buf);
 }

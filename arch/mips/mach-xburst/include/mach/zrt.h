@@ -23,6 +23,8 @@ struct legacy_img_hdr;
  * Return: 0 or a negative error
  */
 int zrt_flash_read(u32 offs, size_t len, void *buf);
+bool zrt_flash_single_lane(void);
+int zrt_flash_lanes(void);
 
 /**
  * zrt_read_tag() - read the tag from the boot flash and parse it

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * ABUS PPIC90520: read the W25Q128 with Fast Read Quad Output (0x6B, 1-1-4).
+ * All six SFC pins (PA23-PA28) are in SFC function. The first quad read
+ * sets the QE bit (status register 2) when it is clear.
+ */
+
+&sfc {
+	flash@0 {
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <1>;
+	};
+};

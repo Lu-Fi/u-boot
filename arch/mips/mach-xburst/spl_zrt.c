@@ -222,6 +222,32 @@ static int zrt_unpack_kernel(struct legacy_img_hdr *hdr,
 	return 0;
 }
 
+/* kernel uImage: read, data CRC, unpack */
+static int zrt_load_kernel_checked(const struct zrt_image *kernel,
+				   struct legacy_img_hdr **hdrp,
+				   struct spl_image_info *spl_image)
+{
+	struct legacy_img_hdr *hdr;
+	int ret;
+
+	ret = zrt_load_kernel(kernel, &hdr);
+	ZDBG("kernel read: %d, comp %d, data %u bytes", ret,
+	     ret ? -1 : image_get_comp(hdr), ret ? 0 : image_get_data_size(hdr));
+	if (ret)
+		return ret;
+	/* always checked: the fast flash clock falls back on a bad read */
+	if (!image_check_dcrc(hdr)) {
+		ZDBG("data crc BAD");
+		return -EBADMSG;
+	}
+	ZDBG("data crc ok");
+	ret = zrt_unpack_kernel(hdr, spl_image);
+	ZDBG("unpacked: %d, %u bytes, entry 0x%lx", ret, (uint)spl_image->size,
+	     spl_image->entry_point);
+	*hdrp = hdr;
+	return ret;
+}
+
 static int zrt_boot_slot(struct spl_image_info *spl_image,
 			 const struct zrt_tag *tag, int slot)
 {
@@ -258,27 +284,27 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 		unpacked = 0;
 	}
 	ZDBG("loading kernel %u bytes from 0x%x", kernel->size, kernel->offset);
-	ret = zrt_load_kernel(kernel, &hdr);
-	ZDBG("kernel read: %d, comp %d, data %u bytes", ret,
-	     ret ? -1 : image_get_comp(hdr), ret ? 0 : image_get_data_size(hdr));
-	if (ret)
-		return ret;
-	/* always checked: the fast flash clock falls back on a bad read */
-	if (!image_check_dcrc(hdr)) {
-		ZDBG("data crc BAD");
-		return -EBADMSG;
+#if IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK)
+	/*
+	 * Read, check and unpack in write-back mode as well: with the SPL's
+	 * write-through K0 the CPU copy out of the SFC FIFO and the CRC run
+	 * at ~7 MB/s whatever the flash delivers (measured on the T30).
+	 */
+	{
+		u32 c0 = zrt_writeback_begin();
+
+		ret = zrt_load_kernel_checked(kernel, &hdr, spl_image);
+		zrt_writeback_end(c0);
 	}
-	ZDBG("data crc ok");
-	ret = zrt_unpack_kernel(hdr, spl_image);
-	ZDBG("unpacked: %d, %u bytes, entry 0x%lx", ret, (uint)spl_image->size,
-	     spl_image->entry_point);
-#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0) && CONFIG_IS_ENABLED(CRC32)
-	if (!ret)
-		ZDBG("kernel crc %08x", crc32(0, map_sysmem(spl_image->load_addr, 0),
-					     spl_image->size));
+#else
+	ret = zrt_load_kernel_checked(kernel, &hdr, spl_image);
 #endif
 	if (ret)
 		return ret;
+#if IS_ENABLED(CONFIG_XBURST_T30_CONSOLE_UART0) && CONFIG_IS_ENABLED(CRC32)
+	ZDBG("kernel crc %08x", crc32(0, map_sysmem(spl_image->load_addr, 0),
+				     spl_image->size));
+#endif
 
 	/* The kernel reads its arguments from here, so they are not freed */
 	args = zrt_bootargs(tag, slot, packed, unpacked);
@@ -363,8 +389,8 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 	zrt_gpio_default();
 	ZDBG("gpio done, reading tag");
 	ret = zrt_read_tag(&tag);
-	ZDBG("tag: %d", ret);
-	if (ret && zrt_sfc_slow()) {
+	ZDBG("tag: %d, %d data lines", ret, zrt_flash_lanes());
+	if (ret && (zrt_flash_single_lane() || zrt_sfc_slow())) {
 		ret = zrt_read_tag(&tag);
 		ZDBG("tag (slow clock): %d", ret);
 	}
@@ -372,8 +398,8 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
 		/* a read error at the fast flash clock: once more at the slow one */
-		if (ret && zrt_sfc_slow()) {
-			ZDBG("slot 0: %d, retry at the slow flash clock", ret);
+		if (ret && (zrt_flash_single_lane() || zrt_sfc_slow())) {
+			ZDBG("slot 0: %d, retry on one line / at the slow clock", ret);
 			ret = zrt_boot_slot(spl_image, &tag, 0);
 		}
 		if (ret)
