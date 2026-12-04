@@ -109,9 +109,9 @@ void t30_spl_sfc_slow(void)
 	jz_sfc_writel(jz_sfc_readl(SFC_DEV_CONF) & ~(3 << 16), SFC_DEV_CONF);
 }
 
-void t30_spl_sfc_clk_init(void)
+static void sfc_setup(unsigned int rate)
 {
-	ssi_clk_set_rate(T30_SSI_RATE);
+	ssi_clk_set_rate(rate);
 
 	jz_sfc_writel(THRESHOLD << THRESHOLD_OFFSET, SFC_GLB);
 	/*
@@ -120,10 +120,26 @@ void t30_spl_sfc_clk_init(void)
 	 * on the T30 (ABUS): divider 5 without it reads corrupt data.
 	 */
 	jz_sfc_writel(CEDL | HOLDDL | WPDL |
-		     (T30_SSI_RATE >= 100000000U ? 1 << 16 : 0), SFC_DEV_CONF);
+		     (rate >= 100000000U ? 1 << 16 : 0), SFC_DEV_CONF);
 
 	/* low power consumption */
 	jz_sfc_writel(0, SFC_CGE);
+}
+
+/* SPL (DM driver, Fast Read / quad): XBURST_T30_SSI_RATE */
+void t30_spl_sfc_clk_init(void)
+{
+	sfc_setup(T30_SSI_RATE);
+}
+
+/*
+ * TPL and the polled loader below: they read with plain READ (03h), which
+ * NOR flashes only guarantee up to ~50 MHz, and without a CRC. Keep them
+ * on the vendor 70 MHz (35 MHz on the line) whatever the SPL uses.
+ */
+void t30_tpl_sfc_clk_init(void)
+{
+	sfc_setup(70000000U);
 }
 
 /*
@@ -198,7 +214,7 @@ void t30_spl_nor_read(unsigned int nor_off, unsigned int *dst,
 {
 	unsigned int words = (bytes + 3) / 4;
 
-	t30_spl_sfc_clk_init();
+	t30_tpl_sfc_clk_init();
 
 	jz_sfc_writel(STOP, SFC_TRIG);
 	jz_sfc_writel(FLUSH, SFC_TRIG);
