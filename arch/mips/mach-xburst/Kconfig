@@ -353,6 +353,15 @@ config XBURST_ZRT_UNPACK_WRITEBACK
 	  write-back for the unpack only, then writes back and invalidates the
 	  whole L1 and L2 before returning to write-through.
 
+config XBURST_ZRT_JUMP_WRITEBACK
+	bool "Jump to Linux with the write-back cache"
+	depends on XBURST_ZRT_UNPACK_WRITEBACK
+	help
+	  Leave Config0.K0 = 3 (write-back) when the falcon SPL jumps to
+	  Linux. Linux 3.10 sets its cca= mode only at the end of setup_arch;
+	  until then (BSS clear, bootmem, mem_map init) it runs in the mode
+	  the boot loader left, which is write-through on the T30 SPL.
+
 config XBURST_ZRT_GPIO_DEFAULT
 	string "GPIO levels the falcon SPL sets before Linux"
 	depends on SPL_XBURST_ZRT && SOC_T30

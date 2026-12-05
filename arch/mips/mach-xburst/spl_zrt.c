@@ -77,6 +77,17 @@ void spl_board_prepare_for_linux(void)
 #endif
 	ZDBG("jumping to Linux");
 	zrt_fast_start_handover();
+#if IS_ENABLED(CONFIG_XBURST_ZRT_JUMP_WRITEBACK)
+	/*
+	 * Hand Linux a write-back KSEG0: Linux 3.10 applies cca= only at the
+	 * end of setup_arch, so its BSS clear and memory init would otherwise
+	 * run write-through. The stores before this point are in memory
+	 * already; the cache holds no stale data for what follows.
+	 */
+	write_c0_config((read_c0_config() & ~CONF_CM_CMASK) |
+			CONF_CM_CACHABLE_NONCOHERENT);
+	__asm__ __volatile__("ehb");
+#endif
 }
 
 void spl_mips_linux_legacy_args(int *argc, char ***argv)
