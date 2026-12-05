@@ -117,6 +117,15 @@ char *zrt_bootargs(const struct zrt_tag *tag, int slot, size_t packed,
 void xburst_zrt_spl_init(void);
 
 /**
+ * xburst_zrt_flash_slower() - read the boot flash with a slower clock
+ *
+ * Fallback after a read error. Weak, returns false by default.
+ *
+ * Return: true when the clock was lowered
+ */
+bool xburst_zrt_flash_slower(void);
+
+/**
  * xburst_zrt_prepare_for_linux() - SoC setup right before the jump to Linux
  *
  * What U-Boot proper would have done on the way to the kernel. Weak, empty

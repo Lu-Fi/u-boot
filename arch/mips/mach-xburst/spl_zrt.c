@@ -51,6 +51,11 @@ __weak void xburst_zrt_spl_init(void)
 {
 }
 
+__weak bool xburst_zrt_flash_slower(void)
+{
+	return false;
+}
+
 __weak void xburst_zrt_prepare_for_linux(void)
 {
 }
@@ -272,7 +277,7 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
  */
 static bool zrt_flash_fallback(void)
 {
-	return zrt_flash_single_lane();
+	return zrt_flash_single_lane() || xburst_zrt_flash_slower();
 }
 
 static int spl_zrt_load_image(struct spl_image_info *spl_image,
