@@ -266,6 +266,15 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	return zrt_split_args(args);
 }
 
+/*
+ * After a read error: go to a slower but safer way of reading the flash.
+ * Return: true when there was one to go to
+ */
+static bool zrt_flash_fallback(void)
+{
+	return zrt_flash_single_lane();
+}
+
 static int spl_zrt_load_image(struct spl_image_info *spl_image,
 			      struct spl_boot_device *bootdev)
 {
@@ -277,9 +286,13 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 
 	xburst_zrt_spl_init();
 	ret = zrt_read_tag(&tag);
+	if (ret && zrt_flash_fallback())
+		ret = zrt_read_tag(&tag);
 	if (!ret) {
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
+		if (ret && zrt_flash_fallback())
+			ret = zrt_boot_slot(spl_image, &tag, 0);
 		if (ret)
 			ret = zrt_boot_slot(spl_image, &tag, 1);
 	}
