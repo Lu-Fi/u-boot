@@ -300,13 +300,14 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 		return -ECANCELED;
 
 	xburst_zrt_spl_init();
+	/* each fallback step (one line, then the slower clock) is taken once */
 	ret = zrt_read_tag_wb(&tag);
-	if (ret && zrt_flash_fallback())
+	while (ret && zrt_flash_fallback())
 		ret = zrt_read_tag_wb(&tag);
 	if (!ret) {
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
-		if (ret && zrt_flash_fallback())
+		while (ret && zrt_flash_fallback())
 			ret = zrt_boot_slot(spl_image, &tag, 0);
 		if (ret)
 			ret = zrt_boot_slot(spl_image, &tag, 1);
