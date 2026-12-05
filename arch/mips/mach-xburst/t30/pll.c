@@ -68,3 +68,14 @@ void clk_ungate_uart(unsigned int idx)
 	clkgr0 &= ~(CPM_CLKGR0_UART0 << idx);
 	cpm_writel(clkgr0, CPM_CLKGR0);
 }
+
+/**
+ * t30_pll_start() - start a PLL that is not running yet
+ * @reg: CPM_CPVPCR or CPM_CPEPCR
+ * @mnod: PLL setting without PLLEN; 0 leaves the PLL alone
+ */
+void t30_pll_start(unsigned int reg, u32 mnod)
+{
+	if (mnod && !(cpm_readl(reg) & PLL_PLLON))
+		pll_set(reg, mnod);
+}
