@@ -280,6 +280,16 @@ static bool zrt_flash_fallback(void)
 	return zrt_flash_single_lane() || xburst_zrt_flash_slower();
 }
 
+/* the tag (~96 KiB) is read, checked and copied with the write-back cache too */
+static int zrt_read_tag_wb(struct zrt_tag *tag)
+{
+	u32 c0 = zrt_writeback_begin();
+	int ret = zrt_read_tag(tag);
+
+	zrt_writeback_end(c0);
+	return ret;
+}
+
 static int spl_zrt_load_image(struct spl_image_info *spl_image,
 			      struct spl_boot_device *bootdev)
 {
@@ -290,9 +300,9 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 		return -ECANCELED;
 
 	xburst_zrt_spl_init();
-	ret = zrt_read_tag(&tag);
+	ret = zrt_read_tag_wb(&tag);
 	if (ret && zrt_flash_fallback())
-		ret = zrt_read_tag(&tag);
+		ret = zrt_read_tag_wb(&tag);
 	if (!ret) {
 		zrt_fast_start(&tag);
 		ret = zrt_boot_slot(spl_image, &tag, 0);
