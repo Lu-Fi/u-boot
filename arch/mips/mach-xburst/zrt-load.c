@@ -160,7 +160,8 @@ char *zrt_bootargs(const struct zrt_tag *tag, int slot, size_t packed,
 			      CONFIG_XBURST_ZRT_RAMDISK_ADDR, (uint)unpacked,
 			      slot ? " os2_flag=1" : "");
 	/* The kernel's ISP driver takes silence as "the fast start ran" */
-	if (tag->backup || tag->riscv_fw || tag->sensor_setting_fw)
+	if (CONFIG_IS_ENABLED(XBURST_ZRT_FAST_START) &&
+	    (tag->backup || tag->riscv_fw || tag->sensor_setting_fw))
 		len += sprintf(args + len,
 			       " tagbk=%u riscv_fw=%d sensor_setting_fw=%d",
 			       tag->backup, tag->riscv_fw,
