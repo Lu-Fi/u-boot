@@ -102,8 +102,17 @@ CONFIG_XBURST_ZRT_GPIO_DEFAULT): the Linux 3.10 clock tree of the T30 needs
 both PLLs for the image sensor clock.
 
 The T30 SPL runs with a write-through cache. CONFIG_XBURST_ZRT_UNPACK_WRITEBACK
-switches to write-back while the kernel and the ramdisk are read, checked
-and unpacked; without it that work runs at about 7 MB/s.
+switches to write-back while the tag, the kernel and the ramdisk are read,
+checked and unpacked; without it that work runs at about 7 MB/s. The T30
+flush_cache() flushes the caches whole by index for large ranges (the jump
+to Linux flushes the kernel image), and a falcon boot hands Linux a cached
+KSEG0: Linux 3.10 applies ``cca=`` only at the end of setup_arch, and
+entered uncached it clears its BSS and builds its memory map at ~5 MB/s.
+
+The kernel's data CRC is always checked. The ramdisk has no checksum of its
+own; CONFIG_SPL_XBURST_ZRT_RAMDISK_CHECK checks the Adler-32 of every lzop
+block after unpacking. A failed read or check retries on one data line,
+then at the vendor flash clock, then tries the second slot.
 
 Device tree
 -----------
