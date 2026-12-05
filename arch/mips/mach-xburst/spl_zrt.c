@@ -9,7 +9,10 @@
 #include <malloc.h>
 #include <mapmem.h>
 #include <spl.h>
+#include <asm/cache.h>
+#include <asm/cacheops.h>
 #include <asm/io.h>
+#include <asm/mipsregs.h>
 #include <gzip.h>
 #include <linux/lzo.h>
 #include <lzma/LzmaTools.h>
@@ -89,6 +92,63 @@ static int zrt_split_args(char *args)
 	}
 
 	return 0;
+}
+
+/* index write-back + invalidate of a whole cache level */
+static void zrt_cache_blast(int op, unsigned long size, unsigned long line)
+{
+	unsigned long a;
+
+	for (a = CKSEG0; a < CKSEG0 + size; a += line)
+		mips_cache(op, (void *)a);
+}
+
+/*
+ * The T30 SPL runs with a write-through KSEG0 (see t30/soc.c). Copying
+ * out of the SFC FIFO, the CRC and the unpack then run at ~7 MB/s,
+ * whatever the flash delivers. With XBURST_ZRT_UNPACK_WRITEBACK they run
+ * write-back, and zrt_writeback_end() writes back and invalidates L1 and
+ * L2 before going back to write-through.
+ */
+static u32 zrt_writeback_begin(void)
+{
+	u32 c0;
+
+	if (!IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK))
+		return 0;
+	c0 = read_c0_config();
+	write_c0_config((c0 & ~CONF_CM_CMASK) | CONF_CM_CACHABLE_NONCOHERENT);
+	__asm__ __volatile__("ehb");
+	return c0;
+}
+
+static void zrt_writeback_end(u32 c0)
+{
+	unsigned long line, size;
+	u32 c1, c2;
+
+	if (!IS_ENABLED(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK))
+		return;
+	c1 = read_c0_config1();
+	c2 = read_c0_config2();
+	line = 2UL << ((c1 >> MIPS_CONF1_DL_SHF) & 7);
+	size = (64UL << ((c1 >> MIPS_CONF1_DS_SHF) & 7)) * line *
+	       (((c1 >> MIPS_CONF1_DA_SHF) & 7) + 1);
+	zrt_cache_blast(INDEX_WRITEBACK_INV_D, size, line);
+	__asm__ __volatile__("sync" : : : "memory");
+	if ((c2 >> 4) & 0xf) {		/* L2 present: SL != 0 */
+		line = 2UL << ((c2 >> 4) & 0xf);
+		size = (64UL << ((c2 >> 8) & 0xf)) * line *
+		       ((c2 & 0xf) + 1);
+		zrt_cache_blast(INDEX_WRITEBACK_INV_SD, size, line);
+		__asm__ __volatile__("sync" : : : "memory");
+	}
+	line = 2UL << ((c1 >> MIPS_CONF1_IL_SHF) & 7);
+	size = (64UL << ((c1 >> MIPS_CONF1_IS_SHF) & 7)) * line *
+	       (((c1 >> MIPS_CONF1_IA_SHF) & 7) + 1);
+	zrt_cache_blast(INDEX_INVALIDATE_I, size, line);
+	write_c0_config(c0);
+	__asm__ __volatile__("ehb");
 }
 
 /* unpack (or copy) a uImage payload to dst; *out: room in, size out */
@@ -172,6 +232,7 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	const struct zrt_image *rootfs = slot ? &tag->rootfs2 : &tag->rootfs;
 	size_t packed = 0, unpacked = 0;
 	char *args;
+	u32 c0;
 	int ret;
 
 	if (!kernel->size)
@@ -183,13 +244,17 @@ static int zrt_boot_slot(struct spl_image_info *spl_image,
 	 * needs its own ramdisk.
 	 */
 	if (rootfs->size) {
+		c0 = zrt_writeback_begin();
 		ret = zrt_load_rootfs(rootfs, &packed, &unpacked);
+		zrt_writeback_end(c0);
 		if (ret)
 			return ret;
 	} else if (slot) {
 		return -ENOENT;
 	}
+	c0 = zrt_writeback_begin();
 	ret = zrt_load_kernel_checked(kernel, spl_image);
+	zrt_writeback_end(c0);
 	if (ret)
 		return ret;
 
