@@ -70,6 +70,66 @@ static int zrt_load_jz_rootfs(const struct zrt_image *img, size_t *packed,
 	return xburst_lzma_decompress(hdr, *packed, dst, unpacked);
 }
 
+#define LZOP_F_ADLER32_D	0x00000001
+#define LZOP_F_H_FILTER		0x00000800
+
+static u32 zrt_adler32(const u8 *p, size_t n)
+{
+	u32 a = 1, b = 0;
+	size_t k;
+
+	while (n) {
+		k = min_t(size_t, n, 5552);	/* no overflow before the modulo */
+		n -= k;
+		while (k--) {
+			a += *p++;
+			b += a;
+		}
+		a %= 65521;
+		b %= 65521;
+	}
+	return (b << 16) | a;
+}
+
+/*
+ * The lzop block checksums of the unpacked ramdisk (Adler-32 of every
+ * block, F_ADLER32_D, which lzop writes by default). lzop_decompress()
+ * skips them. The header walk is the one of lzop_decompress().
+ */
+static int zrt_lzop_check(const u8 *src, size_t len, const u8 *dst)
+{
+	const u8 *end = src + len;
+	u32 dlen, slen, flags;
+	u16 version;
+
+	src += 9;			/* magic */
+	version = get_unaligned_be16(src);
+	src += 7;			/* version, library version, need, method */
+	if (version >= 0x0940)
+		src++;			/* level */
+	flags = get_unaligned_be32(src);
+	if (flags & LZOP_F_H_FILTER)
+		src += 4;
+	src += 12;			/* flags, mode, mtime_low */
+	if (version >= 0x0940)
+		src += 4;		/* mtime_high */
+	src += *src + 1 + 4;		/* name, header checksum */
+	if (!(flags & LZOP_F_ADLER32_D))
+		return 0;
+
+	while (src + 12 <= end) {
+		dlen = get_unaligned_be32(src);
+		if (!dlen)
+			return 0;
+		slen = get_unaligned_be32(src + 4);
+		if (zrt_adler32(dst, dlen) != get_unaligned_be32(src + 8))
+			return -EBADMSG;
+		src += 12 + slen;
+		dst += dlen;
+	}
+	return -EBADMSG;
+}
+
 int zrt_load_rootfs(const struct zrt_image *img, size_t *packed,
 		    size_t *unpacked)
 {
@@ -106,6 +166,9 @@ int zrt_load_rootfs(const struct zrt_image *img, size_t *packed,
 		    CONFIG_XBURST_ZRT_RAMDISK_ADDR;
 	ret = lzop_decompress(src, len, dst, unpacked);
 	if (ret)
+		return -EIO;
+	if (CONFIG_IS_ENABLED(XBURST_ZRT_RAMDISK_CHECK) &&
+	    zrt_lzop_check(src, len, dst))
 		return -EIO;
 	*packed = len;
 
