@@ -37,3 +37,8 @@ bool xburst_zrt_flash_slower(void)
 {
 	return t30_spl_sfc_slow();
 }
+
+void xburst_zrt_prepare_for_linux(void)
+{
+	t30_spl_linux_cached();
+}

@@ -49,8 +49,13 @@ __weak bool xburst_zrt_flash_slower(void)
 	return false;
 }
 
+__weak void xburst_zrt_prepare_for_linux(void)
+{
+}
+
 void spl_board_prepare_for_linux(void)
 {
+	xburst_zrt_prepare_for_linux();
 	zrt_fast_start_handover();
 }
 
