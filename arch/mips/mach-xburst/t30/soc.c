@@ -25,8 +25,8 @@
  *     From then on the L2 is an ordinary cache: dirty lines in it are fine,
  *     and the index operations of flush_cache() (t30/cache.c) write it back.
  *   - the Zeratul falcon loader (XBURST_ZRT_UNPACK_WRITEBACK) relies on that:
- *     it loads and unpacks the kernel and the ramdisk with K0 write-back,
- *     then writes back and invalidates L1 and L2 whole
+ *     it reads the tag and loads and unpacks the kernel and the ramdisk
+ *     with K0 write-back, then writes back and invalidates L1 and L2 whole
  *     (xburst_flush_cache_all()) and returns to write-through.
  *   - spl_board_prepare_for_boot() flushes and hands U-Boot proper an uncached
  *     K0; its start.S re-inits the caches (mips_cache_reset), so it runs cached.
