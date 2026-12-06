@@ -96,13 +96,41 @@ clocks the sensor and writes its register list. Its command line carries
 
 The T30 has no LZMA engine either: its loader unpacks LZO, gzip and, with
 the generic decoder, LZMA kernels. With CONFIG_SPL_LEGACY_IMAGE_CRC_CHECK
-the loader checks the kernel's data CRC first and takes a kernel that fails
-it for a bad slot. The T30 defconfigs set it, the others do not.
+the loader checks the kernel's header and data CRCs first and takes a kernel
+that fails them for a bad slot. The T30 defconfigs set it, the others do not.
 A tag may name no root filesystem (``rootfs=0@0``) when the kernel mounts
 one from flash; the command line then has no ``rd_start`` and ``rd_size``.
+
 The T30 SPL runs with a write-through cache, which leaves reading and
 unpacking the system CPU bound at about 7 MB/s;
-CONFIG_XBURST_ZRT_UNPACK_WRITEBACK switches to write-back for that work.
+CONFIG_XBURST_ZRT_UNPACK_WRITEBACK switches to write-back while the tag, the
+kernel and the ramdisk are read, checked and unpacked. The T30 flush_cache()
+flushes the caches whole by index for large ranges (the jump to Linux
+flushes the kernel image), and a falcon boot hands Linux a cached KSEG0:
+Linux 3.10 applies ``cca=`` only at the end of setup_arch, and entered
+uncached it clears its BSS and builds its memory map at about 5 MB/s.
+
+A falcon boot never reaches U-Boot proper. The T30 clock driver starts the
+VPLL and the EPLL, which the Linux 3.10 clock tree needs for the image
+sensor clock, when it probes in the SPL, and waits 10 ms at most for each to
+lock. CONFIG_XBURST_ZRT_GPIO_DEFAULT stands in for the ``gpio_default`` of
+U-Boot proper's environment: the SPL sets those pins before it reads the
+tag.
+
+The ramdisk has no checksum of its own; CONFIG_SPL_XBURST_ZRT_RAMDISK_CHECK
+checks the Adler-32 of every lzop block after unpacking (archives made with
+``lzop --crc32`` and JZLZMA ramdisks pass unchecked). The tag has no
+checksum either: a bad read of it is only found when it no longer parses.
+
+A failed read or check retries on one data line, then (on the T30) at the
+vendor flash clock, then tries the second slot. Only errors that a
+different read can fix are retried (a read error or timeout, a bad
+checksum, magic or size); a slot without a kernel or with a compression
+the SPL cannot unpack goes straight on to the second slot.
+
+CONFIG_XBURST_T30_CONSOLE_UART0 sends the TPL and early SPL output to UART0
+(PB19/PB22) instead of UART1, a debug aid for boards whose UART1 is not
+reachable; the DM console stays on UART1.
 
 Device tree
 -----------
@@ -165,6 +193,17 @@ decided:
      };
 
      &pins_sfc_quad { bootph-pre-ram; };
+
+* On the T30 the SPL sets the SFC clock up itself before the driver model.
+  CONFIG_XBURST_T30_SSI_RATE sets that input clock (the line runs at half
+  of it) for the SPL only, and the clock driver then keeps it; left at 0,
+  the SPL follows ``spi-max-frequency`` where it has the clock driver.
+  ``t30-isvp-sfc-quad.dtsi`` asks for quad reads on boards with all six SFC
+  pins wired. Before the first read the loader compares 64 bytes read on
+  four lines and on one, and stays on one line when they differ; after a
+  read error it tries once more on one line and then at the vendor clock.
+  The comparison finds lines that do not work at all, not marginal timing;
+  that is left to the CRC checks.
 
 Building
 --------
