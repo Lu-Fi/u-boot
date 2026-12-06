@@ -25,6 +25,13 @@
 
 #define T30_CLK_COUNT		(T30_CLK_EPLL + 1)
 
+/* The SFC rate an SPL sets up itself, 0 where it leaves it to this driver */
+#ifdef CONFIG_XBURST_T30_SSI_RATE
+#define T30_SPL_SSI_RATE	CONFIG_XBURST_T30_SSI_RATE
+#else
+#define T30_SPL_SSI_RATE	0
+#endif
+
 /* CPM via the uncached MIPS KSEG1 window (as the other proven drivers). */
 #define T30_CPM_BASE		0xb0000000
 
@@ -251,6 +258,15 @@ static ulong t30_clk_set_rate(struct clk *clk, ulong rate)
 
 	d = &t30_clks[clk->id];
 	if (!d->cdr || !rate)
+		return -ENOSYS;
+
+	/*
+	 * An SPL built with XBURST_T30_SSI_RATE runs the SFC at that rate,
+	 * which arch/mips/mach-xburst/t30/sfc.c sets up before the driver
+	 * model starts. The SFC driver keeps a clock it cannot change.
+	 */
+	if (IS_ENABLED(CONFIG_XPL_BUILD) && clk->id == T30_CLK_SFC &&
+	    T30_SPL_SSI_RATE)
 		return -ENOSYS;
 
 	src = CDR_SRC_MPLL;

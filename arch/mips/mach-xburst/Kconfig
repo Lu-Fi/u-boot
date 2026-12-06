@@ -302,6 +302,30 @@ config XBURST_ZRT
 	  legacy uImage kernel and a compressed initramfs that is unpacked by
 	  the loader and handed over as rd_start/rd_size.
 
+config XBURST_T30_SSI_RATE
+	int "T30: SPL SSI/SFC input clock (Hz)"
+	depends on SOC_T30
+	range 0 200000000
+	default 0
+	help
+	  SSI clock the SPL runs the SFC at; the flash line runs at half of
+	  it. 0 keeps the default: the vendor rate of 70 MHz (35 MHz on the
+	  line) in an SPL without a clock driver, and twice the flash's
+	  "spi-max-frequency" in one with SPL_CLK, where the SFC driver
+	  sets the clock from the device tree.
+
+	  Any other value, from 20000000 on, is set up before the driver
+	  model starts, and the T30 clock driver of the SPL keeps it,
+	  whatever the device tree asks for. The clock is MPLL (1000 MHz)
+	  divided by an integer, rounded to the nearest rate the divider
+	  can do, which may be above the value asked for (120000000 gives
+	  125 MHz). The useful steps above the vendor rate are 111, 125,
+	  142.9, 166.7 and 200 MHz. The SFC samples half a cycle late at
+	  every rate: the DM SFC driver sets that delay for
+	  "ingenic,t30-sfc". The TPL and the polled loader read with plain
+	  READ (03h) and stay at the vendor rate. U-Boot proper runs the
+	  SFC at the rate of the device tree.
+
 config XBURST_T30_CONSOLE_UART0
 	bool "T30: TPL and early SPL output on UART0 (PB19/PB22)"
 	depends on SOC_T30
