@@ -14,5 +14,7 @@ ifeq ($(CONFIG_TPL_BUILD),y)
 obj-y	+= tpl.o
 else
 obj-$(CONFIG_XPL_BUILD)	+= soc.o
-obj-$(CONFIG_XBURST_ZRT_UNPACK_WRITEBACK)	+= zrt.o
+ifdef CONFIG_XPL_BUILD
+obj-$(CONFIG_SPL_XBURST_ZRT)	+= zrt.o
+endif
 endif

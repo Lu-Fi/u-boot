@@ -45,7 +45,6 @@
  * Every T30 SKU runs MPLL 1000 MHz.
  */
 #define T30_MPLL_RATE		1000000000U
-#define T30_SSI_RATE_VENDOR	70000000U
 #define T30_SSI_RATE		((unsigned int)CONFIG_XBURST_T30_SSI_RATE ?: \
 				 T30_SSI_RATE_VENDOR)
 
@@ -63,6 +62,7 @@
  */
 #define T30_SSI_RATE_SMP_DELAY	100000000U
 #define DEV_CONF_SMP_DELAY_HALF	BIT(16)
+#define DEV_CONF_SMP_DELAY_MSK	GENMASK(17, 16)
 
 static u32 cpm_readl(unsigned int off)
 {
@@ -89,21 +89,24 @@ static void jz_sfc_writel(unsigned int value, unsigned int offset)
  * and not DDR, so cdr = (pll_rate/rate - 1) & 0xff, with pll_rate
  * rounded to a multiple of rate exactly as the vendor does.
  */
-static void ssi_clk_set_rate(unsigned int rate)
+static unsigned int ssi_clk_cdr(unsigned int rate)
 {
 	unsigned int pll_rate = T30_MPLL_RATE;
-	unsigned int cdr;
-	u32 regval;
-
-	regval = cpm_readl(CPM_SSICDR);
 
 	if (pll_rate % rate >= rate / 2)
 		pll_rate += rate - (pll_rate % rate);
 	else
 		pll_rate -= (pll_rate % rate);
 
-	cdr = (pll_rate / rate - 1) & 0xff;
+	return (pll_rate / rate - 1) & 0xff;
+}
 
+static void ssi_clk_set_rate(unsigned int rate)
+{
+	unsigned int cdr = ssi_clk_cdr(rate);
+	u32 regval;
+
+	regval = cpm_readl(CPM_SSICDR);
 	regval &= ~((3 << SSI_CGU_STOP) | 0xff);
 	regval |= ((1 << SSI_CGU_CE) | cdr);
 	cpm_writel(regval, CPM_SSICDR);
@@ -136,6 +139,26 @@ static void sfc_setup(unsigned int rate)
 void t30_spl_sfc_clk_init(void)
 {
 	sfc_setup(T30_SSI_RATE);
+}
+
+/*
+ * Back to the vendor rate without the sample delay, after a read error at
+ * a faster rate, XBURST_T30_SSI_RATE's or the one the clock driver set from
+ * the device tree (timing margins shrink when the SoC is hot). Both run
+ * the SSI clock from the MPLL, so the divider tells the rate. The SFC is
+ * idle between the reads.
+ */
+bool t30_spl_sfc_slow(void)
+{
+	unsigned int cdr = ssi_clk_cdr(T30_SSI_RATE_VENDOR);
+
+	if ((cpm_readl(CPM_SSICDR) & 0xff) >= cdr)
+		return false;
+
+	ssi_clk_set_rate(T30_SSI_RATE_VENDOR);
+	jz_sfc_writel(jz_sfc_readl(SFC_DEV_CONF) & ~DEV_CONF_SMP_DELAY_MSK,
+		      SFC_DEV_CONF);
+	return true;
 }
 
 /*

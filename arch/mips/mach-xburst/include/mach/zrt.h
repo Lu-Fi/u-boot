@@ -110,6 +110,15 @@ char *zrt_bootargs(const struct zrt_tag *tag, int slot, size_t packed,
 		   size_t unpacked);
 
 /**
+ * xburst_zrt_flash_slower() - read the boot flash with a slower clock
+ *
+ * Fallback after a read error. Weak, returns false by default.
+ *
+ * Return: true when the clock was lowered
+ */
+bool xburst_zrt_flash_slower(void);
+
+/**
  * zrt_writeback_begin() - run the cache write-back while the system loads
  *
  * The T30 SPL runs with a write-through cache, which makes reading, checking
