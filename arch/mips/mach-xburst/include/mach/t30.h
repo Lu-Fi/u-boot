@@ -150,6 +150,7 @@
  */
 void clk_ungate_uart(unsigned int idx);
 void pll_init_params(u32 apll, u32 mpll, u32 cpccr);
+void xburst_flush_cache_all(void);
 void t30_spl_serial_init(void);
 void t30_spl_putc(char c);
 void t30_spl_puts(const char *s);
