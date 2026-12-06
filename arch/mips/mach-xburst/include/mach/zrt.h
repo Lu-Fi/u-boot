@@ -110,6 +110,13 @@ char *zrt_bootargs(const struct zrt_tag *tag, int slot, size_t packed,
 		   size_t unpacked);
 
 /**
+ * xburst_zrt_spl_init() - SoC setup before the SPL loader reads the tag
+ *
+ * Weak, empty by default.
+ */
+void xburst_zrt_spl_init(void);
+
+/**
  * xburst_zrt_flash_slower() - read the boot flash with a slower clock
  *
  * Fallback after a read error. Weak, returns false by default.

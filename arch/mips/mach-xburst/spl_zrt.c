@@ -44,6 +44,10 @@ int spl_start_uboot(void)
 	return zrt_want_uboot;
 }
 
+__weak void xburst_zrt_spl_init(void)
+{
+}
+
 __weak bool xburst_zrt_flash_slower(void)
 {
 	return false;
@@ -259,6 +263,7 @@ static int spl_zrt_load_image(struct spl_image_info *spl_image,
 	if (spl_start_uboot())
 		return -ECANCELED;
 
+	xburst_zrt_spl_init();
 	/* each fallback step (one line, then the slower clock) is taken once */
 	ret = zrt_read_tag_wb(&tag);
 	while (zrt_flash_fallback(ret))

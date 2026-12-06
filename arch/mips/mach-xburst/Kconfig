@@ -335,6 +335,18 @@ config XBURST_T30_CONSOLE_UART0
 	  and U-Boot stays on UART1). On cameras where UART0 is the link to
 	  a companion MCU, that MCU can log what it receives.
 
+config XBURST_ZRT_GPIO_DEFAULT
+	string "T30: GPIO levels the falcon SPL sets"
+	depends on SPL_XBURST_ZRT && SOC_T30
+	default ""
+	help
+	  Space-separated list in the Thingino gpio_default syntax: the GPIO
+	  number followed by o (output low), O (output high) or i (input),
+	  e.g. "72O 73O 89O". U-Boot proper applies gpio_default from its
+	  environment; a falcon boot never reaches it, so the SPL sets these
+	  pins (IR-cut H-bridge, IR LEDs) before it reads the tag. Only
+	  ports A to D are taken; a malformed entry ends the list.
+
 config XBURST_ZRT_UNPACK_WRITEBACK
 	bool "T30: load and unpack the system with the write-back cache"
 	depends on SPL_XBURST_ZRT && SOC_T30
